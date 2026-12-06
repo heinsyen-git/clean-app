@@ -141,6 +141,34 @@ main{padding:22px 0 60px}
 .stat span{color:var(--ink-2);font-size:13px}
 .stat.wait b{color:var(--wait)} .stat.bad b{color:var(--bad)} .stat.ok b{color:var(--ok)}
 .sec-title{font-size:18px;margin:26px 0 12px}
+.rlist{background:var(--surface);border-radius:14px;box-shadow:var(--shadow);overflow:hidden}
+.rrow{display:grid;grid-template-columns:34px 1fr auto;gap:12px;align-items:center;width:100%;padding:12px 16px;border:0;border-bottom:1px solid var(--line);background:none;text-align:left;font:inherit;color:inherit;cursor:pointer;transition:background-color .15s ease,transform .1s ease}
+.rrow:last-child{border-bottom:0}
+.rrow:hover{background:var(--surface-2)}
+.rrow:active{transform:scale(.99)}
+.rrow .no{width:30px;height:30px;border-radius:50%;background:var(--surface-2);display:grid;place-items:center;font-weight:700;font-size:13.5px}
+.rrow .rc{min-width:0}
+.rrow .rc b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:15px}
+.rrow .rc small{display:block;color:var(--ink-2);font-size:12.5px;margin-top:2px}
+.rrow .rs{display:flex;gap:10px;align-items:center}
+.rrow .rs .ar{color:var(--ink-2);font-size:20px;line-height:1}
+.rrow .prog{font-size:12.5px;font-weight:700;color:var(--ink-2);white-space:nowrap}
+#rd-body .rep{box-shadow:none;border-radius:0}
+#rd-body .tg2{gap:0;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+#rd-body .tg2-row{display:grid;grid-template-columns:minmax(160px,1.1fr) 1fr 1fr;gap:12px;align-items:start;border:0;border-bottom:1px solid var(--line);border-radius:0;padding:10px 12px}
+#rd-body .tg2-row:last-child{border-bottom:0}
+#rd-body .tg2-row:nth-child(even){background:var(--surface-2)}
+#rd-body .tg2-t{margin:0;padding-top:4px}
+#rd-body .tg2-ph{grid-template-columns:1fr;gap:3px;margin:0}
+#rd-body .tg2-ph>span{font-size:11px;text-transform:uppercase;letter-spacing:.04em}
+#rd-body .tg2-list .ph{width:64px;height:64px}
+#rd-body .tg2-fig{width:64px}
+#rd-body .tg2-fig figcaption{font-size:11px}
+#rd-body .acts{position:sticky;bottom:0;background:var(--surface);padding:12px 0 4px;margin-top:4px;border-top:1px solid var(--line);z-index:1}
+#rd-body .acts .btn{flex:1;padding:11px}
+@media (max-width:640px){#rd-body .tg2-row{grid-template-columns:1fr 1fr}#rd-body .tg2-t{grid-column:1/-1}}
+@media (max-width:640px){.rrow .prog{display:none}}
+
 
 /* report cards */
 .reps{display:grid;gap:14px}
@@ -649,7 +677,8 @@ function paint(scr) {
   const banner = S.readOnly ? '<div class="banner">Akun claude.ai Anda hanya punya akses lihat ke aplikasi ini. Minta pemilik aplikasi memberi akses Contributor agar bisa menyimpan laporan.</div>' : '';
   const brand = `<div class="brand"><span class="logo">${ICON.logo}</span><div style="min-width:0"><div class="b-title">Kebersihan Kantor</div><div class="b-sub" id="officeName">${esc(S.settings.officeName || '')}</div></div></div>`;
   if (isMgr()) {
-    const tabs = [['pantau','Pemantauan',ICON.eye], ['area','Area kerja',ICON.map], ['pengguna','Pengguna',ICON.users], ['pengaturan','Pengaturan',ICON.gear]];
+    const tabs = [['pantau','Pemantauan',ICON.eye], ['area','Area kerja',ICON.map], ['pengguna','Pengguna',ICON.users]];
+    if (S.me === ownerU()) tabs.push(['pengaturan','Pengaturan',ICON.gear]);   // Pengaturan hanya untuk Admin utama
     if (!tabs.some(t => t[0] === S.tab)) S.tab = 'pantau';
     app.innerHTML = `<div class="desk">
       <aside class="side">
@@ -677,6 +706,8 @@ function paint(scr) {
   }
   updateHeader();
   setTab(S.tab);
+  // simpan Admin utama secara permanen saat pemiliknya masuk
+  if (isMgr() && !S.settings.owner && ownerU() === S.me) S.db.doc('settings/app').set({ ...S.settings, owner: S.me }).catch(() => {});
 }
 function updateHeader() {
   const n = $('#whoName'); if (n) n.textContent = me().name || '';
@@ -712,7 +743,8 @@ function renderContent() {
   if (ae && c.contains(ae) && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)) { S.pending = true; return; }
   S.pending = false;
   c.innerHTML = (VIEWS[S.tab] || (() => ''))();
-  if (S.tab === 'pantau' || S.tab === 'laporan') loadRepMedia(S.reports.filter(r => isMgr() || r.username === S.me));
+  if (S.tab === 'laporan') loadRepMedia(S.reports.filter(r => isMgr() || r.username === S.me));
+  if (RD) rdPaint();
 }
 document.addEventListener('focusout', () => setTimeout(() => { if (S.pending) renderContent(); }, 60));
 
@@ -776,6 +808,21 @@ function repCard(r, mgr) {
         <button class="btn bad sm" data-act="revise" data-rep="${esc(r.id)}" ${r.status === 'revisi' ? 'disabled' : ''}>Minta revisi</button>
       </div>` : ''}
     </div></article>`;
+}
+
+function repList(reps) {
+  return `<div class="rlist">${reps.map((r, i) => { const done = (r.items || []).filter(x => x.done).length, total = (r.items || []).length, np = (r.photoKeys || []).length;
+    return `<button type="button" class="rrow" data-act="rdet" data-rep="${esc(r.id)}">
+      <span class="no">${i + 1}</span>
+      <span class="rc"><b>${esc(r.areaName)}</b><small>${r.location ? esc(r.location) + ' · ' : ''}${esc(r.staffName)} · dikirim ${fmtTime(r.submittedAt)}${np ? ` · ${np} foto` : ''}</small></span>
+      <span class="rs"><span class="prog">${done}/${total} tugas</span>${chip(r.status)}<span class="ar" aria-hidden="true">›</span></span></button>`; }).join('')}</div>
+    <p class="muted" style="font-size:12.5px;text-align:center">Ketuk salah satu laporan untuk melihat foto dan menyetujui.</p>`;
+}
+let RD = null;
+function rdPaint() {
+  const r = S.reports.find(x => x.id === RD), b = $('#rd-body');
+  if (!b) return; if (!r) return closeModal();
+  b.innerHTML = repCard(r, isMgr());
 }
 
 /* ---------- views ---------- */
@@ -849,7 +896,7 @@ const VIEWS = {
       <div class="stat bad"><b>${cnt('revisi')}</b><span>Perlu revisi</span></div>
     </div>`;
     if (!S.areas.length && !reps.length) return stats + `<div class="empty"><h3>Mulai dengan menambahkan area kerja</h3><p>Petugas baru bisa mengirim laporan setelah ada area yang harus dibersihkan.</p><button class="btn primary" data-act="tab" data-tab="area">Buka Area kerja</button></div>`;
-    const list = reps.length ? `<div class="reps">${reps.map(r => repCard(r, true)).join('')}</div>`
+    const list = reps.length ? repList(reps)
       : `<div class="empty"><h3>Belum ada laporan masuk</h3><p>Laporan petugas untuk ${esc(fmtDate(S.date))} akan muncul di sini secara langsung.</p></div>`;
     const miss = missing.length ? `<h2 class="sec-title">Belum dikerjakan (${missing.length})</h2><div class="missing">${missing.map(a => `<span>${esc(a.name)}${drafts.has(a.id) ? ' <em class="muted">(sedang dikerjakan)</em>' : ''}</span>`).join('')}</div>` : '';
     return stats + `<h2 class="sec-title" style="margin-top:0">Laporan petugas</h2>` + list + miss;
@@ -883,6 +930,7 @@ const VIEWS = {
     <p class="muted" style="font-size:13px;margin-top:12px">Petugas masuk dengan username dan password dari sini. Bagikan link aplikasi ke petugas. Di HP Android, buka link di Chrome lalu tekan Pasang aplikasi.</p>`;
   },
   pengaturan() {
+    if (S.me !== ownerU()) return `<div class="empty"><h3>🔒 Khusus Admin utama</h3><p>Menu Pengaturan (identitas kantor, backup, dan hapus data) hanya bisa diakses oleh Admin utama.</p></div>`;
     return `<div class="card" style="max-width:560px">
       <h3>Identitas kantor</h3>
       <form data-form="settings">
@@ -910,7 +958,7 @@ function openModal(html, wide) {
   m.classList.add('open'); m.setAttribute('aria-hidden', 'false');
   if (!html.includes('data-form="work"')) setTimeout(() => m.querySelector('input:not([type=hidden]):not([type=file]):not([disabled]),textarea,select')?.focus(), 40);
 }
-function closeModal() { const m = $('#modal'); m.classList.remove('open'); m.setAttribute('aria-hidden', 'true'); m.innerHTML = ''; W = null; }
+function closeModal() { RD = null; const m = $('#modal'); m.classList.remove('open'); m.setAttribute('aria-hidden', 'true'); m.innerHTML = ''; W = null; }
 const sheetHead = t => `<div class="sheet-h"><h2>${esc(t)}</h2><button class="btn ghost sm" type="button" data-act="close" aria-label="Tutup">✕</button></div>`;
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape') { if (!$('#printRoot').hidden) closePrint(); else if ($('#modal').classList.contains('open')) closeModal(); }
@@ -1225,7 +1273,13 @@ const FORMS = {
     catch (e) { toast(errMsg(e), 'bad'); busy(f, false); }
   }
 };
-const ownerU = () => S.settings.owner || null;
+// Admin utama: yang tercatat di pengaturan, atau otomatis manager yang paling pertama dibuat (akun admin awal)
+const ownerU = () => {
+  if (S.settings.owner && S.accounts[S.settings.owner]) return S.settings.owner;
+  const ms = Object.entries(S.accounts).filter(([, a]) => a.role === 'manager')
+    .sort((x, y) => (x[1].createdAt || '').localeCompare(y[1].createdAt || '') || x[0].localeCompare(y[0]));
+  return ms.length ? ms[0][0] : null;
+};
 const OWNER_MSG = 'Akun Admin utama dilindungi dan hanya bisa diubah oleh pemiliknya sendiri.';
 /* ---------- urutan area per lantai ---------- */
 function floorOf(a) { const m = /lantai\s*(\d+)/i.exec(a.location || '') || /lantai\s*(\d+)/i.exec(a.name || ''); return m ? +m[1] : null; }
@@ -1268,16 +1322,22 @@ const ACT = {
       <div class="field"><label for="p-new">Password baru</label><input id="p-new" type="password" name="pw" minlength="6" required></div>
       <div class="field"><label for="p-new2">Ulangi password baru</label><input id="p-new2" type="password" name="pw2" minlength="6" required></div>
     </div><div class="sheet-f"><button class="btn" type="button" data-act="close">Batal</button><button class="btn primary" type="submit">Ganti password</button></div></form>`),
+  rdet: d => {
+    const r = S.reports.find(x => x.id === d.rep); if (!r) return;
+    openModal(`${sheetHead(`${r.areaName} · ${r.staffName}`)}<div class="sheet-b" id="rd-body" style="padding:0"></div>`, true);
+    RD = r.id; rdPaint(); loadRepMedia([r]);
+  },
   zoom: d => {
     const r = S.reports.find(x => x.id === d.rep); if (!r) return;
     const src = (repMedia(r) || {})[d.which]; if (!src) return;
     const mt = /^t(\d+)([ba])?/.exec(d.which || ''); const it = mt ? (r.items || [])[+mt[1]] : null;
     const label = d.which === 'before' ? 'foto sebelum' : d.which === 'after' ? 'foto sesudah' : (mt && mt[2] ? (mt[2] === 'b' ? 'sebelum: ' : 'sesudah: ') : 'tugas: ') + (it ? it.t : '');
     const pn = (r.photoNotes || {})[d.which];
-    openModal(`${sheetHead(`${r.areaName}, ${label}`)}<div class="sheet-b zoom"><img src="${esc(src)}" alt="Foto ${esc(r.areaName)}">${pn ? `<p class="note" style="margin-top:10px"><b>Catatan foto:</b> ${esc(pn)}</p>` : ''}<p class="muted">${esc(r.staffName)}, ${esc(fmtDate(r.date))} pukul ${fmtTime(r.submittedAt)}</p></div>`, true);
+    const back = RD === r.id ? `<button type="button" class="btn sm" data-act="rdet" data-rep="${esc(r.id)}" style="margin-bottom:10px">← Kembali ke laporan</button>` : '';
+    openModal(`${sheetHead(`${r.areaName}, ${label}`)}<div class="sheet-b zoom">${back}<img src="${esc(src)}" alt="Foto ${esc(r.areaName)}">${pn ? `<p class="note" style="margin-top:10px"><b>Catatan foto:</b> ${esc(pn)}</p>` : ''}<p class="muted">${esc(r.staffName)}, ${esc(fmtDate(r.date))} pukul ${fmtTime(r.submittedAt)}</p></div>`, true);
   },
   async approve(d) {
-    try { await S.db.doc('reports/' + d.rep).update({ status: 'disetujui', reviewedBy: me().name, reviewedAt: new Date().toISOString() }); toast('Laporan disetujui.'); }
+    try { await S.db.doc('reports/' + d.rep).update({ status: 'disetujui', reviewedBy: me().name, reviewedAt: new Date().toISOString() }); closeModal(); toast('Laporan disetujui.'); }
     catch (e) { toast(errMsg(e), 'bad'); }
   },
   revise: d => {
